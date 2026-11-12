@@ -349,7 +349,13 @@ window.__ModuleLoader__.load({
       '.gg-spin{width:12px;height:12px;flex:none;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--gg-hue) 30%,transparent);border-top-color:var(--gg-hue);animation:gg-spin .7s linear infinite}',
 
       /* 弹窗：全屏遮罩 + 星野 + 居中卡片 */
-      '.gg-veil{position:fixed;inset:0;z-index:1200;outline:none;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;display:flex}',
+      /* z-index 2000: above every other shell overlay. 1200 tied with the toast
+         stack (same value, later in DOM = painted above) and sat below anything
+         the shell renders in its own elevated layer. The dialog is `fixed` inside
+         the composer subtree, so when an ancestor creates a stacking context its
+         own value — not this one — decides the order; 2000 keeps us clear of the
+         rest of the app in the cases where it does not. */
+      '.gg-veil{position:fixed;inset:0;z-index:2000;outline:none;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;display:flex}',
       '.gg-mask{position:absolute;inset:var(--dsh-frame-chrome-top,0px) 0 0;backdrop-filter:var(--dsw-menu-backdrop-filter);pointer-events:none}',
       '.gg-mask:before{content:"";position:absolute;inset:0;background:radial-gradient(62% 55% at 50% 40%,color-mix(in srgb,var(--gg-hue) 16%,transparent),transparent 72%)}',
       '.gg-mask:after{content:"";position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1);animation:gg-fade var(--ds-transition-duration) var(--ds-ease-in-out)}',
@@ -572,6 +578,28 @@ window.__ModuleLoader__.load({
         const el = veilRef.current && veilRef.current.querySelector('[data-gg-p="' + np + '"][data-gg-c="' + nc + '"]');
         if (el) el.focus();
       };
+
+      /* 手工 portal：把弹窗节点搬到 React 根容器（#root）的直接子级。
+         WHY effect 而不是 createPortal：本 bundle 只拿到 `react`，没有 react-dom。 */
+      react.useLayoutEffect(() => {
+        const el = veilRef.current;
+        if (!el) return undefined;
+        /* 移出 composer 子树，但仍留在 React 根容器（#root）内。
+           WHY 要移：弹窗 `position:fixed` 但 DOM 在 composer 里，`composerStack`
+           是 flex item 且 z-index:1 —— 它建了自己的层叠上下文，弹窗的 z-index
+           只在那个上下文内比较，于是 shell 的侧栏浮层（overlayLayer z:20）能盖住
+           选择器，也就是用户报的"侧边栏在模型选择器上面"。
+           WHY 只移到 #root 而不是 body：React 的合成事件委托挂在 #root 上，节点
+           一旦离开 #root 子树，冒泡路径里就没有 #root，onClick/onKeyDown 等 20 多个
+           处理器全部静默失效（实测：Escape 到 document 了但 onKey 不跑、点遮罩
+           不关闭、点 tab 不出结果）。挂到 #root 直接子级既脱离 composer 的限制，
+           又保留整套 React 事件。 */
+        const root = document.getElementById('root') || document.body;
+        if (el.parentElement === root) return undefined;
+        const original = el.parentNode;
+        root.appendChild(el);
+        return () => { if (original) original.appendChild(el); };
+      }, []);
 
       react.useLayoutEffect(() => { if (veilRef.current) veilRef.current.focus(); }, []);
       /* 取消最后一个常用后 chip 全部卸载，焦点会掉到 body——收回弹窗，
