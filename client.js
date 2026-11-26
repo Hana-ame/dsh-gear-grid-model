@@ -603,8 +603,14 @@ window.__ModuleLoader__.load({
 
       react.useLayoutEffect(() => { if (veilRef.current) veilRef.current.focus(); }, []);
       /* 取消最后一个常用后 chip 全部卸载，焦点会掉到 body——收回弹窗，
-         这样 Esc/方向键仍可用（点击遮罩关闭本来就不依赖焦点）。 */
-      react.useEffect(() => { if (!rows.length && veilRef.current) veilRef.current.focus(); }, [rows.length]);
+         这样 Esc/方向键仍可用（点击遮罩关闭本来就不依赖焦点）。
+         但只在焦点真的落到弹窗**外面**时才收回：无命中搜索时 rows 同样变 0，
+         焦点还在搜索框里（弹窗内），不能把焦点从输入框上抢走。 */
+      react.useEffect(() => {
+        if (rows.length || !veilRef.current) return;
+        const ae = document.activeElement;
+        if (!ae || !veilRef.current.contains(ae)) veilRef.current.focus();
+      }, [rows.length]);
       /* 搜索词变化 → 键盘焦点回到第一条可见结果，Enter 直接选它。 */
       react.useEffect(() => { setFocus({ p: 0, c: 0 }); }, [query]);
 
